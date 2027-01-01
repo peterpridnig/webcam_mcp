@@ -36,3 +36,43 @@ Captures land in `./captures/` (gitignored) unless `-o` is given.
 - If a requested `-s` size is rejected by the driver, the capture automatically
   retries with the device default.
 - Permission problems: `sudo usermod -aG video $USER`, then log in again.
+
+## MCP server (webcam_mcp.py)
+
+FastMCP server (`mcp` SDK v1.x, pinned `mcp<2`) exposing `snapshot`,
+`devices` and `formats` tools over streamable HTTP on the raspi
+(default bind `0.0.0.0:8844`, endpoint path `/mcp`, server name
+`mobile-webcam`). The JPEG stays on the server; tools return metadata with
+the file path (e.g. for scp).
+
+- Optional auth: `WEBCAM_MCP_TOKEN=<secret>` env (or `--token`) enables a
+  bearer-token ASGI guard on the whole app; without it the server is open
+  to the LAN. `/ping` and `/healthz` always stay open (registered via
+  `mcp.custom_route`): `GET /ping` -> `pong`, `GET /healthz` ->
+  `{"ok": true, "engine": ..., "devices": [...]}`.
+- Elvwatt-side client config: endpoint `http://10.0.0.150:8844/mcp`
+  (hostname `raspi0-opeter` does not resolve from elvwatt; use the IP or add
+  a hosts entry). Send `Accept: application/json, text/event-stream`.
+
+## Service control (webcam-mcp-ctl.sh)
+
+`webcam-mcp-ctl.sh` manages `webcam-mcp.service` on the target host
+(default `opeter@raspi0-opeter`) over ssh. `install` clones (or pulls) the
+repo on the remote, bootstraps `.venv`, installs the unit file from this
+repo to `~/.config/systemd/user/`, enables linger (boot autostart without
+root) and starts the service.
+
+```bash
+./webcam-mcp-ctl.sh install             # clone/pull + venv + unit + enable + start
+./webcam-mcp-ctl.sh uninstall           # stop + disable + remove unit and clone
+./webcam-mcp-ctl.sh enable|disable      # boot autostart on/off
+./webcam-mcp-ctl.sh start|stop|restart|status
+./webcam-mcp-ctl.sh logs [N]            # last N journal lines (default 50)
+./webcam-mcp-ctl.sh ping                # HTTP /healthz probe from this machine
+```
+
+Global options (before the command): `--host USER@HOST`, `--unit NAME`,
+`--clone PATH`, `--repo URL`, `--port N`, `--token SECRET` (bakes
+`WEBCAM_MCP_TOKEN=...` into the unit at install), `-y` (skip the uninstall
+confirmation). The `status`/`logs` subcommands map directly onto
+`systemctl --user` / `journalctl --user` on the target host.

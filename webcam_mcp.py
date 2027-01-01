@@ -41,6 +41,31 @@ mcp = FastMCP("mobile-webcam", host="0.0.0.0", port=DEFAULT_PORT)
 _capture_lock = threading.Lock()
 
 
+@mcp.custom_route("/ping", methods=["GET"])
+async def _ping(request) -> "Response":
+    """Plain liveness probe (auth-exempt, see _auth_wrapper)."""
+    from starlette.responses import PlainTextResponse
+
+    return PlainTextResponse("pong")
+
+
+@mcp.custom_route("/healthz", methods=["GET"])
+async def _healthz(request) -> "Response":
+    """Health probe with server + camera device summary (auth-exempt)."""
+    from starlette.responses import JSONResponse
+
+    try:
+        engine = webcam_cli.pick_engine("auto")
+        devices = webcam_cli.action_devices(
+            engine, webcam_cli.DEFAULT_PROBE_TIMEOUT
+        )["devices"]
+        payload = {"ok": True, "engine": engine, "devices": devices,
+                   "path": "/healthz"}
+    except Exception as exc:  # camera trouble must not fail the health probe
+        payload = {"ok": False, "error": str(exc)}
+    return JSONResponse(payload)
+
+
 def _auth_wrapper(app):
     """Wrap the ASGI app with an optional bearer-token check.
 
