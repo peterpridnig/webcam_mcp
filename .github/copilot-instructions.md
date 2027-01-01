@@ -112,9 +112,16 @@ ssh raspi0-opeter 'git -C ~/webcam_mcp pull --ff-only && \
 ```
 
 The MCP server runs as the systemd user service `webcam-mcp.service` on the
-raspi (unit file `webcam-mcp.service` in this repo, installed to
-`~/.config/systemd/user/`, user linger is enabled). After deploying server
-changes: `ssh raspi0-opeter 'systemctl --user restart webcam-mcp.service'`.
+raspi (unit file `scr/webcam-mcp.service` in this repo, installed to
+`~/.config/systemd/user/`, user linger is enabled). Manage it with
+`scr/webcam-mcp-ctl.sh` — from a workstation over ssh (no `--local` flag),
+or directly on the raspi with `scr/webcam-mcp-ctl.sh --local status|ping|...`.
+After deploying server changes:
+
+```bash
+./scr/webcam-mcp-ctl.sh restart        # from a workstation, or:
+ssh raspi0-opeter 'systemctl --user restart webcam-mcp.service'
+```
 
 After changing the script, verify capture still works on the raspi (the
 primary deployment target) — its camera hardware behaves differently from a

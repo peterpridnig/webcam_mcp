@@ -54,21 +54,28 @@ the file path (e.g. for scp).
   (hostname `raspi0-opeter` does not resolve from elvwatt; use the IP or add
   a hosts entry). Send `Accept: application/json, text/event-stream`.
 
-## Service control (webcam-mcp-ctl.sh)
+## Service control (scr/webcam-mcp-ctl.sh)
 
-`webcam-mcp-ctl.sh` manages `webcam-mcp.service` on the target host
-(default `opeter@raspi0-opeter`) over ssh. `install` clones (or pulls) the
-repo on the remote, bootstraps `.venv`, installs the unit file from this
-repo to `~/.config/systemd/user/`, enables linger (boot autostart without
-root) and starts the service.
+`scr/webcam-mcp-ctl.sh` manages `webcam-mcp.service` on the target host
+(default `opeter@raspi0-opeter`) over ssh; the `--local` mode runs the same
+commands directly on the MCP host (no ssh). `install` clones (or pulls) the
+repo on the remote, bootstraps `.venv`, installs the unit file from
+`scr/webcam-mcp.service` in this repo to `~/.config/systemd/user/`, enables
+linger (boot autostart without root) and starts the service.
 
 ```bash
-./webcam-mcp-ctl.sh install             # clone/pull + venv + unit + enable + start
-./webcam-mcp-ctl.sh uninstall           # stop + disable + remove unit and clone
-./webcam-mcp-ctl.sh enable|disable      # boot autostart on/off
-./webcam-mcp-ctl.sh start|stop|restart|status
-./webcam-mcp-ctl.sh logs [N]            # last N journal lines (default 50)
-./webcam-mcp-ctl.sh ping                # HTTP /healthz probe from this machine
+./scr/webcam-mcp-ctl.sh install             # clone/pull + venv + unit + enable + start
+./scr/webcam-mcp-ctl.sh uninstall           # stop + disable + remove unit and clone
+./scr/webcam-mcp-ctl.sh enable|disable      # boot autostart on/off
+./scr/webcam-mcp-ctl.sh start|stop|restart|status
+./scr/webcam-mcp-ctl.sh logs [N]            # last N journal lines (default 50)
+./scr/webcam-mcp-ctl.sh ping                # HTTP /healthz probe from this machine
+
+# On the MCP host itself (raspi), without ssh:
+scr/webcam-mcp-ctl.sh --local status
+scr/webcam-mcp-ctl.sh --local ping
+scr/webcam-mcp-ctl.sh --local logs [N]
+scr/webcam-mcp-ctl.sh --local start|stop|restart
 ```
 
 Global options (before the command): `--host USER@HOST`, `--unit NAME`,

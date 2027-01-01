@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # webcam-mcp-ctl.sh — install/uninstall/enable/disable/autostart the
-# webcam-mcp.service systemd user unit on a remote host (default:
-# raspi0-opeter) by cloning this repo there first.
+# webcam-mcp.service systemd user unit in the repo clone on the target
+# host (remote: default opeter@raspi0-opeter; --local runs on the MCP host).
 #
 # The unit is installed as a systemd *user* service (requires user linger so
 # it survives logout and starts at boot without root):
 #   loginctl enable-linger <user>
 #
 # Usage:
-#   webcam-mcp-ctl.sh install            # clone (if needed) + deploy unit + enable + start
-#   webcam-mcp-ctl.sh uninstall          # stop, disable, remove unit and clone
-#   webcam-mcp-ctl.sh enable|disable     # autostart at boot on/off (may start service)
-#   webcam-mcp-ctl.sh start|stop|restart|status
-#   webcam-mcp-ctl.sh logs [N]           # journalctl -fu, last N lines (default 50)
-#   webcam-mcp-ctl.sh ping               # HTTP /healthz check from this machine
+#   ./scr/webcam-mcp-ctl.sh install      # clone (if needed) + deploy unit + enable + start
+#   ./scr/webcam-mcp-ctl.sh uninstall    # stop, disable, remove unit and clone
+#   ./scr/webcam-mcp-ctl.sh enable|disable
+#   ./scr/webcam-mcp-ctl.sh start|stop|restart|status
+#   ./scr/webcam-mcp-ctl.sh logs [N]     # last N journal lines (default 50)
+#   ./scr/webcam-mcp-ctl.sh ping         # HTTP /healthz probe
+#
+# Run it ON the MCP host itself (raspi) — no ssh involved (only for commands
+# that touch the local unit; install/uninstall stay remote-only):
+#   scr/webcam-mcp-ctl.sh --local status
+#   scr/webcam-mcp-ctl.sh --local ping
 #
 # Global options (before the command):
+#   --local            run systemctl/journalctl directly here (MCP host);
+#                      unit must exist under ~/.config/systemd/user/
 #   --host USER@HOST   target machine        (default opeter@raspi0-opeter)
 #   --unit NAME        unit name             (default webcam-mcp.service)
 #   --clone DEST       remote clone path     (default ~/webcam_mcp)
@@ -24,8 +31,8 @@
 #   --token SECRET     set WEBCAM_MCP_TOKEN in the unit (install only; empty = none)
 #   -y                 do not ask before uninstall
 #
-# The unit file (webcam-mcp.service) is shipped in this repo and expanded by
-# systemd at install time (%h = remote user's home).
+# The unit file (scr/webcam-mcp.service) is shipped in this repo and expanded
+# by systemd at install time (%h = remote user's home).
 
 set -euo pipefail
 
@@ -37,15 +44,28 @@ REPO_URL="https://github.com/peterpridnig/webcam_mcp"
 PORT="8844"
 TOKEN=""
 ASSUME_YES=0
+LOCAL_RUN=0
 
 usage() { grep '^# ' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "ERROR: $*" >&2; exit 1; }
-run() { echo "+ $*" >&2; ssh "$HOST" "$*"; }
+run() {
+  # $@ runs on the remote via ssh (default) or directly here (--local).
+  if [[ $LOCAL_RUN -eq 1 ]]; then
+    echo "+ $*" >&2
+    bash -c "$*"
+  else
+    echo "+ $*" >&2
+    ssh "$HOST" "$*"
+  fi
+}
+# Local-only helper for the ping/probe command.
+http_probe() { curl -fsS "http://$1:$PORT$2"; }
 
 [[ $# -gt 0 ]] || { usage; exit 2; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --local) LOCAL_RUN=1; shift ;;
     --host)  HOST="$2"; shift 2 ;;
     --unit)  UNIT="$2"; shift 2 ;;
     --clone) CLONE="$2"; shift 2 ;;
@@ -62,6 +82,14 @@ COMMAND="${1:-}"; shift || true
 [[ -n "$COMMAND" ]] || { usage; exit 2; }
 
 CLONE_LOCAL="${CLONE/#\~/$HOME}"           # only for display
+# The unit's ExecStart clones/pulls nothing itself; install_service does the
+# deploy, so --local install is a no-op guard.
+if [[ $LOCAL_RUN -eq 1 && "$COMMAND" != "status" && "$COMMAND" != "logs"
+      && "$COMMAND" != "start" && "$COMMAND" != "stop"
+      && "$COMMAND" != "restart" && "$COMMAND" != "enable"
+      && "$COMMAND" != "disable" && "$COMMAND" != "ping" ]]; then
+  die "--local supports: status|logs|start|stop|restart|enable|disable|ping"
+fi
 
 install_service() {
   echo "== $HOST: install $UNIT =="
@@ -81,19 +109,14 @@ install_service() {
        fi &&
        .venv/bin/python -c 'import mcp, uvicorn' && echo 'deps ok'
        .venv/bin/python -m py_compile webcam_cli.py webcam_mcp.py && echo 'py_compile ok'"
-  # 3. Install unit file; expand %h (home) manually because remote systemd's
-  #    'systemctl --user import-environment' etc. can differ across distros.
-  run "mkdir -p ~/.config/systemd/user"
-  run "sed 's/%h/$(ssh "$HOST" 'echo $HOME' | sed 's/[\/&]/\\&/g')/g' \
-        '$CLONE/webcam-mcp.service' > ~/.config/systemd/user/$UNIT
-      [ '$CLONE' != '~/webcam_mcp' ] &&
-        sed -i 's|webcam_mcp|$(echo '$CLONE' | sed 's/[\/&]/\\&/g')|g' ~/.config/systemd/user/$UNIT
-      true"
+  # 3. Install unit file from the clone's scr/ dir; expand %h (home).
+  run "mkdir -p ~/.config/systemd/user &&
+       sed 's/%h/\$HOME/g' '$CLONE/scr/webcam-mcp.service' > ~/.config/systemd/user/$UNIT &&
+       grep -E 'ExecStart|WorkingDirectory' ~/.config/systemd/user/$UNIT"
   # 4. Token, if requested: bake into an Environment= line.
   if [[ -n "$TOKEN" ]]; then
     run "grep -q '^Environment=WEBCAM_MCP_TOKEN=' ~/.config/systemd/user/$UNIT ||
          echo 'Environment=WEBCAM_MCP_TOKEN=$TOKEN' >> ~/.config/systemd/user/$UNIT"
-  if [[ -z "$TOKEN" ]]; then :; fi
   fi
   # 5. Linger so it autostarts at boot without login.
   echo "== ensure linger (autostart at boot) =="
@@ -131,18 +154,38 @@ status_service()     { run "systemctl --user status $UNIT --no-pager -n 10"; }
 
 logs_service() {
   local n="${1:-50}"
-  ssh -t "$HOST" "journalctl --user -u $UNIT -n $n --no-pager | tail -$n"
+  if [[ $LOCAL_RUN -eq 1 ]]; then
+    run "journalctl --user -u $UNIT -n $n --no-pager | tail -$n"
+  else
+    ssh -t "$HOST" "journalctl --user -u $UNIT -n $n --no-pager | tail -$n"
+  fi
 }
 
 ping_service() {
-  local ip
-  # raspi0-opeter does not resolve for HTTP from this machine; resolve via
-  # the ssh config Host entry first, then fall back to getent.
-  ip="$(ssh -G "${HOST#*@}" 2>/dev/null | awk '/^hostname /{print $2; exit}')"
-  ip="${ip:-$(getent hosts "${HOST#*@}" | awk '{print $1; exit}')}"
-  ip="${ip:-${HOST#*@}}"
-  echo "== healthz http://$ip:$PORT/healthz =="
-  curl -fsS "http://$ip:$PORT/healthz" && echo
+  # Probe the server's /healthz. Locally (--local) hit 127.0.0.1; from
+  # another machine resolve the target via ssh config first (raspi0-opeter
+  # does not resolve for HTTP), else use the hostname as-is.
+  local target url
+  if [[ $LOCAL_RUN -eq 1 ]]; then
+    target="127.0.0.1"
+  else
+    target="$(ssh -G "${HOST#*@}" 2>/dev/null | awk '/^hostname /{print $2; exit}')"
+    target="${target:-$(getent hosts "${HOST#*@}" | awk '{print $1; exit}')}"
+    target="${target:-${HOST#*@}}"
+  fi
+  url="http://$target:$PORT/healthz"
+  echo "== healthz $url =="
+  if [[ $LOCAL_RUN -eq 1 ]]; then
+    # No HTTP route to the bind address locally is fine; fall back to the
+    # LAN IP so "on the MCP host" behaves like "from outside".
+    curl -fsS "$url" && echo || {
+      target="$(hostname -I | awk '{print $1}')"
+      echo "== retry healthz http://$target:$PORT/healthz =="
+      curl -fsS "http://$target:$PORT/healthz" && echo
+    }
+  else
+    curl -fsS "$url" && echo
+  fi
 }
 
 case "$COMMAND" in
