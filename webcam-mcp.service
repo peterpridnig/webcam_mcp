@@ -1,0 +1,12 @@
+[Unit]
+Description=Webcam MCP server (FastMCP, streamable HTTP)
+After=network.target
+
+[Service]
+ExecStart=%h/webcam_mcp/.venv/bin/python %h/webcam_mcp/webcam_mcp.py --host 0.0.0.0 --port 8844
+WorkingDirectory=%h/webcam_mcp
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
