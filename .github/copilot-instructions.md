@@ -82,6 +82,21 @@ Single-file flow, all pure functions over `subprocess` calls to ffmpeg:
   artifacts or add `captures/` files to git.
 - Git: single `master` branch, pushed to `origin` (GitHub
   `peterpridnig/webcam_mcp`).
+- The MCP server (`webcam_mcp.py`) wraps `webcam_cli` action functions; keep
+  its tool wrappers thin and put capture logic in `webcam_cli.py`.
+
+## MCP server (webcam_mcp.py)
+
+FastMCP (mcp SDK v1.x, pinned `mcp<2` — v2 renamed FastMCP) server exposing
+three tools over streamable HTTP: `snapshot` (with `_capture_lock`, optional
+base64 image content), `devices`, `formats`. Default bind 0.0.0.0:8844.
+
+- Optional auth: `WEBCAM_MCP_TOKEN=<secret>` env (or `--token`) enables a
+  bearer-token ASGI guard on the whole app; `/ping` and `/healthz` stay open.
+  Without the env var the server is open to the LAN.
+- Elvwatt-side client config: endpoint `http://10.0.0.150:8844/mcp`
+  (hostname `raspi0-opeter` does not resolve from elvwatt; use the IP or add
+  a hosts entry). Send `Accept: application/json, text/event-stream`.
 
 ## Deployment (raspi0-opeter)
 
@@ -91,9 +106,14 @@ by scp). To deploy after pushing:
 
 ```bash
 ssh raspi0-opeter 'git -C ~/webcam_mcp pull --ff-only && \
-  cd ~/webcam_mcp && python3 -m py_compile webcam_cli.py && \
+  cd ~/webcam_mcp && python3 -m py_compile webcam_cli.py webcam_mcp.py && \
   python3 webcam_cli.py --json'   # live capture to verify
 ```
+
+The MCP server runs as the systemd user service `webcam-mcp.service` on the
+raspi (unit file `webcam-mcp.service` in this repo, installed to
+`~/.config/systemd/user/`, user linger is enabled). After deploying server
+changes: `ssh raspi0-opeter 'systemctl --user restart webcam-mcp.service'`.
 
 After changing the script, verify capture still works on the raspi (the
 primary deployment target) — its camera hardware behaves differently from a
