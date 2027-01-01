@@ -85,16 +85,17 @@ Single-file flow, all pure functions over `subprocess` calls to ffmpeg:
 
 ## Deployment (raspi0-opeter)
 
-The same repo tree is deployed (not cloned) to `opeter@raspi0-opeter:~/webcam_mcp/`
-via SSH/scp — that host has no git checkout there:
+The raspi tracks `master` of this repo with a plain git clone at
+`opeter@raspi0-opeter:~/webcam_mcp` (HTTPS remote, deployed via git — not
+by scp). To deploy after pushing:
 
 ```bash
-scp webcam_cli.py raspi0-opeter:~/webcam_mcp/webcam_cli.py
-# then verify on the host: md5sum against the local file,
-# python3 -m py_compile, and run one live capture there
-ssh raspi0-opeter 'cd ~/webcam_mcp && md5sum webcam_cli.py && python3 webcam_cli.py --json'
+ssh raspi0-opeter 'git -C ~/webcam_mcp pull --ff-only && \
+  cd ~/webcam_mcp && python3 -m py_compile webcam_cli.py && \
+  python3 webcam_cli.py --json'   # live capture to verify
 ```
 
 After changing the script, verify capture still works on the raspi (the
 primary deployment target) — its camera hardware behaves differently from a
-desktop webcam (e.g. needed the 8s probe timeout).
+desktop webcam (it is what motivated the v4l2-ctl engine and the 8s probe
+timeout).
