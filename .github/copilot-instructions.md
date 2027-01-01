@@ -32,6 +32,21 @@ There is no test suite. Verify changes by running `py_compile` plus a real
 `devices` and a real capture against the connected webcam; `--json` output is
 the interface for scripting, so exercise it in JSON mode when changing actions.
 
+## Engines
+
+Two capture engines behind `--engine {auto,v4l2,ffmpeg}`:
+
+- **v4l2-ctl** (default when installed, `v4l-utils`): probe/format/capture in
+  one fast tool — ~0.2-0.5 s per frame on the Pi, ~2 s full CLI including
+  Python startup and warm-up. Stores MJPEG frames directly (no re-encode, so
+  `-q` is ignored); converts raw formats or PNG targets via ffmpeg. Warm-up
+  maps `-w N` to `--stream-skip=N-1` + one kept frame, mirroring the ffmpeg
+  warm-up (auto-exposure settle; first frames after a format change are dark).
+- **ffmpeg**: the original path (~14 s per shot on the Pi Zero W — its V4L2
+  device init alone costs ~5.8 s; measurement, not the JPEG encode). Used
+  automatically for PNG output, unsupported codecs, or when v4l2-ctl is
+  missing; force it with `--engine ffmpeg`.
+
 ## Architecture
 
 Single-file flow, all pure functions over `subprocess` calls to ffmpeg:
