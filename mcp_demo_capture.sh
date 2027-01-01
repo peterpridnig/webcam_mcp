@@ -5,6 +5,8 @@
 #   1. initialize           -> session id (mcp-session-id header)
 #   2. initialized          -> notification
 #   3. tools/call snapshot  -> SSE response with the capture result
+#   4. scp the JPEG from the raspi to a local captures dir
+#   5. show it on the local display with xviewer (fallback: feh, xdg-open)
 #
 # The response carries only metadata; the JPEG stays on the raspi and must
 # be fetched with scp.
@@ -12,6 +14,7 @@
 # Usage:
 #   mcp_demo_capture.sh [--host 10.0.0.150] [--port 8844] [--size 640x480]
 #                       [--warmup N] [--device /dev/videoN] [--token SECRET]
+#                       [--out OUT.jpg] [--no-display]
 set -euo pipefail
 
 HOST="10.0.0.150"
@@ -20,6 +23,8 @@ SIZE=""
 WARMUP=""
 DEVICE=""
 TOKEN=""
+OUT="${OUT:-/home/peter/ai/webcam_mcp/captures}"
+NO_DISPLAY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +34,8 @@ while [[ $# -gt 0 ]]; do
     --warmup)   WARMUP="$2"; shift 2 ;;
     --device)   DEVICE="$2"; shift 2 ;;
     --token)    TOKEN="$2"; shift 2 ;;
+    --out)      OUT="$2"; shift 2 ;;
+    --no-display) NO_DISPLAY=1; shift ;;
     -h|--help)  grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -81,7 +88,7 @@ post -H "mcp-session-id: $SID" -d '{
   "params":{"name":"snapshot","arguments":'"${ARGS}"'}}' > "$TMP"
 
 # --- 5. parse the SSE response ----------------------------------------------
-python3 - "$TMP" <<'PY'
+REMOTE_PATH=$(python3 - "$TMP" <<'PY'
 import json, sys
 s = open(sys.argv[1]).read()
 i = s.find("data: ")
@@ -96,6 +103,28 @@ meta = json.loads(content[0]["text"]) if content[0]["type"] == "text" else conte
 if not isinstance(meta, dict) or not meta.get("ok"):
     sys.exit(f"capture failed: {meta}")
 print(f"captured: {meta['path']} ({meta['bytes']} bytes, "
-      f"engine={meta['engine']}, size={meta.get('size')})")
+      f"engine={meta['engine']}, size={meta.get('size')})", file=sys.stderr)
+print(meta["path"])
 PY
+)
 rm -f "$TMP"
+
+# --- 6. scp the JPEG from the raspi ------------------------------------------
+mkdir -p "$OUT"
+LOCAL="$OUT/$(basename "$REMOTE_PATH")"
+scp -q "opeter@raspi0-opeter:$REMOTE_PATH" "$LOCAL"
+echo "copied:   $LOCAL"
+
+# --- 7. display on the local X display ---------------------------------------
+if [[ $NO_DISPLAY -eq 0 ]]; then
+  export DISPLAY="${DISPLAY:-:0}"
+  xdg-open "$LOCAL" >/dev/null 2>&1 & sleep 2
+  if ! wmctrl -l 2>/dev/null | grep -q "$(basename "$LOCAL")"; then
+    xviewer "$LOCAL" >/dev/null 2>&1 & sleep 1
+    feh --scale-down "$LOCAL" >/dev/null 2>&1 & sleep 1
+  fi
+  pgrep -a xviewer >/dev/null 2>&1 && echo "displayed: xviewer ($(basename "$LOCAL"))" \
+    || echo "displayed: (viewer state unknown; file at $LOCAL)"
+else
+  echo "(display skipped)"
+fi
