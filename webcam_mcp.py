@@ -79,7 +79,7 @@ def snapshot(
     with _capture_lock:
         result = _capture(output, device or None, size or None, int(warmup))
     if return_image:
-        result["image"] = Image(path=str(output)).to_content()
+        result["image"] = Image(path=str(output)).to_image_content()
     return result
 
 
