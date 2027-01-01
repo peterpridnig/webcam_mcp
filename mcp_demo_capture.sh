@@ -6,17 +6,12 @@
 #   2. initialized          -> notification
 #   3. tools/call snapshot  -> SSE response with the capture result
 #
-# The base64 JPEG embedded in the response is decoded to a local file.
+# The response carries only metadata; the JPEG stays on the raspi and must
+# be fetched with scp.
 #
 # Usage:
 #   mcp_demo_capture.sh [--host 10.0.0.150] [--port 8844] [--size 640x480]
-#                       [--warmup N] [--device /dev/videoN]
-#                       [--out OUT.jpg] [--token SECRET] [--no-image]
-#
-# Examples:
-#   mcp_demo_capture.sh                          # default size, image to /tmp
-#   mcp_demo_capture.sh --size 640x480 --warmup 3
-#   mcp_demo_capture.sh --no-image               # metadata only, fast
+#                       [--warmup N] [--device /dev/videoN] [--token SECRET]
 set -euo pipefail
 
 HOST="10.0.0.150"
@@ -25,8 +20,6 @@ SIZE=""
 WARMUP=""
 DEVICE=""
 TOKEN=""
-OUT=""
-NO_IMAGE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -36,8 +29,6 @@ while [[ $# -gt 0 ]]; do
     --warmup)   WARMUP="$2"; shift 2 ;;
     --device)   DEVICE="$2"; shift 2 ;;
     --token)    TOKEN="$2"; shift 2 ;;
-    --out)      OUT="$2"; shift 2 ;;
-    --no-image) NO_IMAGE=1; shift ;;
     -h|--help)  grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -71,10 +62,10 @@ post -H "mcp-session-id: $SID" -o /dev/null \
   -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 
 # --- 3. tool arguments (built by python for correct JSON) -------------------
-ARGS=$(python3 - "$SIZE" "$WARMUP" "$DEVICE" "$NO_IMAGE" "$OUT" <<'PY'
+ARGS=$(python3 - "$SIZE" "$WARMUP" "$DEVICE" <<'PY'
 import json, sys
-size, warmup, device, no_image, out = sys.argv[1:6]
-args = {"return_image": int(no_image) == 0}
+size, warmup, device = sys.argv[1:4]
+args = {}
 if size:   args["size"] = size
 if warmup: args["warmup"] = int(warmup)
 if device: args["device"] = device
@@ -89,9 +80,9 @@ post -H "mcp-session-id: $SID" -d '{
   "jsonrpc":"2.0","id":2,"method":"tools/call",
   "params":{"name":"snapshot","arguments":'"${ARGS}"'}}' > "$TMP"
 
-# --- 5. parse the SSE response, decode the image ----------------------------
-OUT="$OUT" NO_IMAGE="$NO_IMAGE" python3 - "$TMP" <<'PY'
-import base64, json, os, sys
+# --- 5. parse the SSE response ----------------------------------------------
+python3 - "$TMP" <<'PY'
+import json, sys
 s = open(sys.argv[1]).read()
 i = s.find("data: ")
 if i < 0:
@@ -106,13 +97,5 @@ if not isinstance(meta, dict) or not meta.get("ok"):
     sys.exit(f"capture failed: {meta}")
 print(f"captured: {meta['path']} ({meta['bytes']} bytes, "
       f"engine={meta['engine']}, size={meta.get('size')})")
-img = meta.get("image")
-if img:
-    out = os.environ.get("OUT") or "/tmp/raspi_snap.jpg"
-    with open(out, "wb") as f:
-        f.write(base64.b64decode(img["data"]))
-    print(f"image saved: {out}")
-elif int(os.environ["NO_IMAGE"]) == 0:
-    print("(no image content in response)")
 PY
 rm -f "$TMP"

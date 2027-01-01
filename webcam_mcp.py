@@ -3,7 +3,8 @@
 
 Wraps the capture helpers from webcam_cli.py as MCP tools and serves them
 over streamable HTTP from raspi0-opeter so Copilot clients on elvwatt (and
-anything else on the LAN) can take snapshots.
+anything else on the LAN) can take snapshots. Snapshots are stored on the
+server only; tools return metadata with the file path (e.g. for scp).
 
 Run on the raspi:
     .venv/bin/python webcam_mcp.py --host 0.0.0.0 --port 8844
@@ -24,7 +25,6 @@ from pathlib import Path
 
 try:
     from mcp.server.fastmcp import FastMCP
-    from mcp.server.fastmcp.utilities.types import Image
 except ImportError as exc:  # pragma: no cover
     raise SystemExit(
         "The 'mcp' package is required. Run: .venv/bin/pip install -r requirements.txt"
@@ -89,7 +89,6 @@ def snapshot(
     device: str = "",
     size: str = "",
     warmup: int = 10,
-    return_image: bool = True,
 ) -> dict:
     """Capture one still frame from the raspi webcam.
 
@@ -97,10 +96,11 @@ def snapshot(
         device: V4L2 device path (default: first usable /dev/video*).
         size: Frame size as WIDTHxHEIGHT, e.g. 1280x720 (device default if empty).
         warmup: Frames to discard so auto-exposure settles (default 10).
-        return_image: Also return the JPEG as image content in the response.
 
     Returns:
-        JSON with engine, path, bytes, format, size and warmup info.
+        JSON with engine, device, path, bytes, format, size and warmup info.
+        The JPEG is saved on the server only; fetch it with e.g.
+        "scp opeter@raspi0-opeter:<path> ."
     """
     if warmup < 0:
         raise ValueError("warmup must be >= 0")
@@ -112,8 +112,6 @@ def snapshot(
     output.parent.mkdir(parents=True, exist_ok=True)
     with _capture_lock:
         result = _capture(output, device or None, size or None, int(warmup))
-    if return_image:
-        result["image"] = Image(path=str(output)).to_image_content()
     return result
 
 
