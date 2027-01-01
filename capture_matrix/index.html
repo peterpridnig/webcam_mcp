@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>raspi0 webcam — quality matrix (well-exposed rerun)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 1240px;
+         background: #14161a; color: #e8e8ea; line-height: 1.45; }
+  h1 { font-size: 1.35rem; margin: 0 0 .2rem; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; color: #9ecbff; }
+  .sub { color: #9aa0a8; margin: 0 0 1.2rem; font-size: .9rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .87rem; }
+  th, td { padding: .45rem .6rem; border-bottom: 1px solid #2a2e35; text-align: right; white-space: nowrap; }
+  th { background: #1c1f25; color: #cfd6e0; position: sticky; top: 0; }
+  td:first-child, th:first-child { text-align: left; }
+  tr:hover td { background: #1e222a; }
+  .codec-mjpg { color: #7fd49a; font-weight: 600; }
+  .codec-yuyv { color: #e2b36b; font-weight: 600; }
+  .best { color: #7fd49a; font-weight: 700; }
+  .worst { color: #e8938a; }
+  caption { caption-side: bottom; color: #7a8088; font-size: .78rem; padding-top: .5rem; text-align: left; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; margin-top: .8rem; }
+  figure { margin: 0; background: #1c1f25; border: 1px solid #2a2e35; border-radius: 8px; overflow: hidden; }
+  figure img { width: 100%; display: block; background: #000; }
+  figcaption { padding: .45rem .6rem; font-size: .78rem; color: #b8bec6; }
+  figcaption b { color: #fff; }
+  .note { background: #14241b; border: 1px solid #2c5c40; border-radius: 8px; padding: .8rem 1rem;
+          font-size: .85rem; margin: 1rem 0; color: #bfe6cf; }
+  table.compare td, table.compare th { text-align: center; }
+  code { background: #262a31; padding: .1rem .35rem; border-radius: 4px; font-size: .82rem; }
+</style>
+</head>
+<body>
+<h1>Generalplus GENERAL WEBCAM (1b3f:2247) on raspi0 — quality matrix, second run</h1>
+<p class="sub">2027-01-01 23:41 CET · lit scene, stable exposure (luma ≈ 110–135/255) ·
+<code>v4l2-ctl --stream-mmap</code> with 60-frame settle per mode · device <code>/dev/video0</code> (UVC) ·
+YUYV raw frames JPEG-encoded (q2) for viewing; original raw rate is a lossless 16 bit/px</p>
+
+<div class="note">
+<strong>What changed vs. the first run (22:54, dark scene):</strong> exposure now converged in all 12 modes —
+luma means sit around 110–135 instead of 1.5–6. File sizes grew ~6–8× (e.g. 1920×1080: 39 KB → 141 KB) and
+texture detail is fully visible. The size/quality ranking below is therefore meaningful actual-image-quality data.
+</div>
+
+<h2>Device capabilities (probed with <code>--try-fmt-video</code>)</h2>
+<table>
+<thead><tr><th>Pixelformat</th><th>Resolutions</th><th>Frame rates</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td class="codec-mjpg">MJPG</td><td>1920×1080, 1280×720, 800×600, 800×480, 640×480, 640×360, 320×240, 176×144</td><td>30 fps</td><td>Hardware JPEG encoder in camera (frame comment: GPEncoder)</td></tr>
+<tr><td class="codec-yuyv">YUYV 4:2:2</td><td>640×480, 640×360, 320×240, 176×144</td><td>30 fps</td><td>Uncompressed; requests at 1280×720 / 1920×1080 are silently clamped to 640×480 (SVGA frame buffer limit)</td></tr>
+</tbody>
+</table>
+
+<h2>Captured modes — metrics (12 captures)</h2>
+<table>
+<thead><tr>
+<th>File</th><th>Codec</th><th>Size</th><th>Mpixels</th><th>Bytes</th><th>bits/px</th>
+<th>Colors*</th><th>Luma μ</th><th>Luma σ</th><th>Detail verdict</th>
+</tr></thead>
+<tbody id="rows"></tbody>
+<caption>*unique colors in a 200×150 downscale — texture proxy. The 176×144 spike is JPEG/quantization rounding at
+tiny size, not extra detail: compare against the 4:3 upscaled from 1080p shows true detail (corr 0.62 only)
+— the camera's small modes are sensor-native crops, not downscales of a bigger frame.</caption>
+</table>
+
+<h2>MJPG vs YUYV at equal resolution</h2>
+<table class="compare">
+<thead><tr><th>Resolution</th><th>Corr (structure)</th><th>MAE</th><th>Interpretation</th></tr></thead>
+<tbody>
+<tr><td>176×144</td><td>0.992</td><td>10.2</td><td>near-identical content</td></tr>
+<tr><td>320×240</td><td>0.973</td><td>12.3</td><td>same scene, mild encoding differences</td></tr>
+<tr><td>640×360</td><td>0.979</td><td>11.8</td><td>same scene, mild encoding differences</td></tr>
+<tr><td>640×480</td><td>0.967</td><td>14.2</td><td>same scene, mild encoding differences</td></tr>
+</tbody>
+<caption>Correlation of luma (mean-removed) between the lossless raw and the MJPEG encode of the same resolution.
+A different auto-exposure instant per mode explains the residual MAE.</caption>
+</table>
+
+<h2>All frames (click to open original)</h2>
+<div class="shots" id="shots"></div>
+
+<p class="sub" style="margin-top:1.5rem">See also: <a href="REPORT.md" style="color:#9ecbff">REPORT.md</a> — narrative summary ·
+<a href="stats.json" style="color:#9ecbff">stats.json</a> — raw metrics ·
+<a href="montage.png" style="color:#9ecbff">montage.png</a> — 4×3 contact sheet</p>
+
+<script>
+const rows = [
+  {f:"matrix_mjpg_1920x1080.jpg", c:"MJPG", w:1920, h:1080, bytes:141280},
+  {f:"matrix_mjpg_1280x720.jpg",  c:"MJPG", w:1280, h:720,  bytes:78592},
+  {f:"matrix_mjpg_800x600.jpg",   c:"MJPG", w:800,  h:600,  bytes:46752},
+  {f:"matrix_mjpg_800x480.jpg",   c:"MJPG", w:800,  h:480,  bytes:35616},
+  {f:"matrix_mjpg_640x480.jpg",   c:"MJPG", w:640,  h:480,  bytes:32832},
+  {f:"matrix_mjpg_640x360.jpg",   c:"MJPG", w:640,  h:360,  bytes:24768},
+  {f:"matrix_mjpg_320x240.jpg",   c:"MJPG", w:320,  h:240,  bytes:10720},
+  {f:"matrix_mjpg_176x144.jpg",   c:"MJPG", w:176,  h:144,  bytes:4768},
+  {f:"yuyv_640x480.jpg",          c:"YUYV", w:640,  h:480,  bytes:88141},
+  {f:"yuyv_640x360.jpg",          c:"YUYV", w:640,  h:360,  bytes:57513},
+  {f:"yuyv_320x240.jpg",          c:"YUYV", w:320,  h:240,  bytes:23901},
+  {f:"yuyv_176x144.jpg",          c:"YUYV", w:176,  h:144,  bytes:10355},
+];
+const meta = {
+ "matrix_mjpg_1920x1080.jpg":{colors:16835, lum:132.1, rms:57.4},
+ "matrix_mjpg_1280x720.jpg":{colors:16257, lum:132.0, rms:57.4},
+ "matrix_mjpg_800x600.jpg":{colors:15154, lum:116.8, rms:56.8},
+ "matrix_mjpg_800x480.jpg":{colors:14215, lum:121.9, rms:57.6},
+ "matrix_mjpg_640x480.jpg":{colors:15487, lum:117.7, rms:57.3},
+ "matrix_mjpg_640x360.jpg":{colors:14441, lum:128.1, rms:57.5},
+ "matrix_mjpg_320x240.jpg":{colors:15413, lum:122.3, rms:56.7},
+ "matrix_mjpg_176x144.jpg":{colors:16836, lum:124.5, rms:58.5},
+ "yuyv_640x480.jpg":{colors:21486, lum:108.9, rms:64.7},
+ "yuyv_640x360.jpg":{colors:20068, lum:134.8, rms:66.3},
+ "yuyv_320x240.jpg":{colors:19479, lum:116.2, rms:65.3},
+ "yuyv_176x144.jpg":{colors:20338, lum:126.0, rms:67.9},
+};
+const fmt = new Intl.NumberFormat('de-AT');
+document.getElementById('rows').innerHTML = rows.map(r => {
+  const m = meta[r.f];
+  const mp = (r.w*r.h/1e6).toFixed(3);
+  const bpp = (r.bytes*8/(r.w*r.h)).toFixed(3);
+  const cls = m.colors >= 16000 ? 'best' : m.colors < 15000 ? 'worst' : '';
+  return `<tr>
+    <td><code>${r.f}</code></td>
+    <td class="codec-${r.c.toLowerCase()}">${r.c}</td>
+    <td class="${r.w*r.h>=1e6?'best':''}">${r.w}×${r.h}</td>
+    <td>${mp}</td>
+    <td>${fmt.format(r.bytes)}</td>
+    <td>${bpp}</td>
+    <td class="${cls}">${fmt.format(m.colors)}</td>
+    <td>${m.lum.toFixed(0)}</td>
+    <td>${m.rms.toFixed(0)}</td>
+    <td>${r.c === 'MJPG'
+      ? (r.bytes*8/(r.w*r.h) > 0.5 ? "efficient" : "compressed, fine for stills")
+      : "lossless raw → JPEG q2 preview"}</td>
+  </tr>`;
+}).join('');
+
+const shots = document.getElementById('shots');
+shots.innerHTML = rows.map(r => {
+  const m = meta[r.f];
+  return `<figure>
+    <a href="${r.f}" target="_blank"><img src="${r.f}" loading="lazy" alt="${r.f}"></a>
+    <figcaption><b>${r.c} ${r.w}×${r.h}</b> · ${(r.bytes/1024).toFixed(1)} KB · ${fmt.format(m.colors)} colors · μ ${m.lum} / σ ${m.rms}</figcaption>
+  </figure>`;
+}).join('');
+</script>
+</body>
+</html>

@@ -79,11 +79,17 @@ Single-file flow, all pure functions over `subprocess` calls to ffmpeg:
   happens only in `main()`. Keep `--json` output stable — it is used by the
   assistant tooling.
 - Captures go to `./captures/` by default (gitignored). Never commit capture
-  artifacts or add `captures/` files to git.
+  artifacts or add `captures/` files to git. Exception: `capture_matrix/`
+  (the committed capture-mode comparison for the raspi camera) — new image
+  artifacts belong in `captures/`, not there.
 - Git: single `master` branch, pushed to `origin` (GitHub
   `peterpridnig/webcam_mcp`).
 - The MCP server (`webcam_mcp.py`) wraps `webcam_cli` action functions; keep
   its tool wrappers thin and put capture logic in `webcam_cli.py`.
+- Operational scripts live in `./scr` (control script, demo, unit file); the
+  committed capture-quality comparison lives in `./capture_matrix` — see
+  README "Capture quality matrix" and `capture_matrix/REPORT.md` for the
+  camera's real limits (notably: YUYV silently clamps above 640×480).
 
 ## MCP server (webcam_mcp.py)
 

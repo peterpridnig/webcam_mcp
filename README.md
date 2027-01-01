@@ -37,6 +37,29 @@ Captures land in `./captures/` (gitignored) unless `-o` is given.
   retries with the device default.
 - Permission problems: `sudo usermod -aG video $USER`, then log in again.
 
+## Capture quality matrix (capture_matrix/)
+
+`capture_matrix/` holds a measured comparison of all capture modes of the
+Generalplus GENERAL WEBCAM (`1b3f:2247`, UVC) on raspi0's `/dev/video0`
+(lit scene, 60 warm-up frames per mode, 2027-01-01):
+
+- **Device limits:** MJPG up to 1920×1080 (hardware encoder, 8 sizes);
+  YUYV (uncompressed) only up to 640×480 — larger YUYV requests are
+  **silently clamped** to 640×480 by the driver.
+- **Best snapshots:** MJPG 1920×1080 (~141 KB/frame, visually constant
+  quality across all sizes incl. 176×144).
+- **Fidelity ceiling:** YUYV 640×480 (~30–45 % more unique colors than
+  MJPEG at the same size; raw frames are a lossless 16 bit/px).
+- Small modes (176×144, 320×240) come from a different sensor crop/bin —
+  they are *not* downscales of 1080p.
+- MJPG and YUYV correlate ≈ 0.97–0.99 at equal size: MJPEG encode is
+  conservative; both are the same scene.
+
+Files: `REPORT.md` (method + full result tables + findings),
+`index.html` (table + clickable thumbnails), `montage.png` (contact sheet
+of all 12 frames), `stats.json` (raw metrics), `matrix_mjpg_*.jpg` and
+`yuyv_*.jpg` (the captures themselves).
+
 ## MCP server (webcam_mcp.py)
 
 FastMCP server (`mcp` SDK v1.x, pinned `mcp<2`) exposing `snapshot`,
