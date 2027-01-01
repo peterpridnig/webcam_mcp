@@ -109,9 +109,12 @@ install_service() {
        fi &&
        .venv/bin/python -c 'import mcp, uvicorn' && echo 'deps ok'
        .venv/bin/python -m py_compile webcam_cli.py webcam_mcp.py && echo 'py_compile ok'"
-  # 3. Install unit file from the clone's scr/ dir; expand %h (home).
+  # 3. Install unit file from the clone's scr/ dir; expand %h to the real
+  #    home path (systemd user units do not expand $HOME in ExecStart).
+  local remote_home
+  remote_home="$(run "echo \$HOME" | tail -1)"
   run "mkdir -p ~/.config/systemd/user &&
-       sed 's/%h/\$HOME/g' '$CLONE/scr/webcam-mcp.service' > ~/.config/systemd/user/$UNIT &&
+       sed 's|%h|$remote_home|g' '$CLONE/scr/webcam-mcp.service' > ~/.config/systemd/user/$UNIT &&
        grep -E 'ExecStart|WorkingDirectory' ~/.config/systemd/user/$UNIT"
   # 4. Token, if requested: bake into an Environment= line.
   if [[ -n "$TOKEN" ]]; then
