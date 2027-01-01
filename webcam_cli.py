@@ -57,7 +57,7 @@ def find_ffmpeg() -> str:
     return ffmpeg
 
 
-def probe_formats(ffmpeg: str, device: Path, timeout: float = 5.0) -> tuple[list[dict], str]:
+def probe_formats(ffmpeg: str, device: Path, timeout: float = 8.0) -> tuple[list[dict], str]:
     """Return the capture formats a device supports, plus raw probe stderr."""
     cmd = [ffmpeg, "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", str(device)]
     try:
@@ -79,7 +79,7 @@ def probe_formats(ffmpeg: str, device: Path, timeout: float = 5.0) -> tuple[list
     return formats, proc.stderr or ""
 
 
-def find_default_device(ffmpeg: str) -> Path:
+def find_default_device(ffmpeg: str, timeout: float = 8.0) -> Path:
     """Return the first /dev/video* node that reports capture formats.
 
     UVC webcams often expose extra metadata-only nodes (e.g. /dev/video1)
@@ -91,7 +91,7 @@ def find_default_device(ffmpeg: str) -> Path:
 
     access_denied = False
     for device in devices:
-        formats, stderr = probe_formats(ffmpeg, device)
+        formats, stderr = probe_formats(ffmpeg, device, timeout=timeout)
         if formats:
             return device
         if "permission denied" in stderr.lower():
@@ -204,27 +204,28 @@ def validate_output(output: Path) -> None:
 # Actions
 # ---------------------------------------------------------------------------
 
-def action_devices(ffmpeg: str) -> dict:
+def action_devices(ffmpeg: str, timeout: float = 8.0) -> dict:
     usable: list[str] = []
     for dev in sorted(Path("/dev").glob("video[0-9]*")):
-        formats, _stderr = probe_formats(ffmpeg, dev)
+        formats, _stderr = probe_formats(ffmpeg, dev, timeout=timeout)
         if formats:
             usable.append(str(dev))
     return {"devices": usable, "note": "empty list = no usable capture devices found"}
 
 
-def action_list(ffmpeg: str, device: str) -> dict:
-    dev_path = Path(device) if device else find_default_device(ffmpeg)
-    formats, _stderr = probe_formats(ffmpeg, dev_path)
+def action_list(ffmpeg: str, device: str, timeout: float = 8.0) -> dict:
+    dev_path = Path(device) if device else find_default_device(ffmpeg, timeout=timeout)
+    formats, _stderr = probe_formats(ffmpeg, dev_path, timeout=timeout)
     return {"device": str(dev_path), "formats": formats}
 
 
 def action_capture(
     ffmpeg: str, device: str, output: Path, size: str, input_fmt: str,
     warmup: int, quality: int, timeout: float,
+    probe_timeout: float = 8.0,
 ) -> dict:
-    dev_path = Path(device) if device else find_default_device(ffmpeg)
-    formats, _stderr = probe_formats(ffmpeg, dev_path)
+    dev_path = Path(device) if device else find_default_device(ffmpeg, timeout=probe_timeout)
+    formats, _stderr = probe_formats(ffmpeg, dev_path, timeout=probe_timeout)
     if not formats:
         raise WebcamError(
             f"{dev_path} reports no capture formats (metadata-only node?). Try another device."
@@ -316,6 +317,8 @@ def build_parser() -> argparse.ArgumentParser:
                         default=2, help="JPEG quality, 1=best..10=worst (default: 2)")
     parser.add_argument("-t", "--timeout", type=float, default=DEFAULT_TIMEOUT,
                         help=f"seconds to wait for ffmpeg before aborting (default: {DEFAULT_TIMEOUT})")
+    parser.add_argument("--probe-timeout", type=float, default=None,
+                        help="seconds to wait for each device format probe (default: 8)")
     parser.add_argument("--json", action="store_true",
                         help="print the result as JSON (machine-readable)")
     return parser
@@ -330,21 +333,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.size and not SIZE_RE.match(args.size):
         parser.error("--size must look like WIDTHxHEIGHT, e.g. 1280x720.")
 
+    probe_timeout = float(args.probe_timeout or 8.0)
+
     print_json = args.json
     try:
         ffmpeg = find_ffmpeg()
 
         if args.action == "devices":
-            result = action_devices(ffmpeg)
+            result = action_devices(ffmpeg, timeout=probe_timeout)
         elif args.action == "list":
-            result = action_list(ffmpeg, args.device or "")
+            result = action_list(ffmpeg, args.device or "", timeout=probe_timeout)
         else:
             output = resolve_output(args.output)
             validate_output(output)
             result = action_capture(
                 ffmpeg, args.device or "", output, args.size or "",
                 args.input_format, int(args.warmup), int(args.quality),
-                float(args.timeout),
+                float(args.timeout), probe_timeout=probe_timeout,
             )
     except WebcamError as exc:
         if print_json:
