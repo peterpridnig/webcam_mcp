@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +39,39 @@ mcp = FastMCP("webcam", host="0.0.0.0", port=DEFAULT_PORT)
 
 # The camera is an exclusive resource; serialize captures.
 _capture_lock = threading.Lock()
+
+
+def _auth_wrapper(app):
+    """Wrap the ASGI app with an optional bearer-token check.
+
+    Enabled when WEBCAM_MCP_TOKEN is set; health endpoint stays open so
+    callers can probe the service without credentials.
+    """
+    token = os.environ.get("WEBCAM_MCP_TOKEN", "")
+    if not token:
+        return app
+
+    async def guarded(scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") not in ("/ping", "/healthz"):
+            headers = {
+                k.decode("latin-1").lower(): v.decode("latin-1")
+                for k, v in scope.get("headers", [])
+            }
+            supplied = headers.get("authorization", "")
+            expected = f"Bearer {token}"
+            if not secrets.compare_digest(supplied, expected):
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 401,
+                        "headers": [(b"content-type", b"text/plain")],
+                    }
+                )
+                await send({"type": "http.response.body", "body": b"unauthorized"})
+                return
+        await app(scope, receive, send)
+
+    return guarded
 
 
 def _capture(output: Path, device: str | None, size: str | None, warmup: int) -> dict:
@@ -105,10 +139,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Webcam MCP server (streamable HTTP)")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--token",
+        default="",
+        help="Bearer token override (else WEBCAM_MCP_TOKEN env)",
+    )
     args = parser.parse_args()
+    if args.token:
+        os.environ["WEBCAM_MCP_TOKEN"] = args.token
     # FastMCP reads host/port set on the instance; keep them in sync with CLI args.
     mcp.settings.host = args.host
     mcp.settings.port = args.port
+    if os.environ.get("WEBCAM_MCP_TOKEN"):
+        app = _auth_wrapper(mcp.streamable_http_app())
+        import uvicorn
+
+        uvicorn.run(app, host=args.host, port=args.port)
+        return
     mcp.run(transport="streamable-http")
 
 
