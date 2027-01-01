@@ -35,7 +35,7 @@ import webcam_cli
 DEFAULT_PORT = 8844
 REPO_DIR = Path(__file__).resolve().parent
 
-mcp = FastMCP("webcam", host="0.0.0.0", port=DEFAULT_PORT)
+mcp = FastMCP("mobile-webcam", host="0.0.0.0", port=DEFAULT_PORT)
 
 # The camera is an exclusive resource; serialize captures.
 _capture_lock = threading.Lock()

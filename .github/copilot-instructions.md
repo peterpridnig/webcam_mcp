@@ -89,7 +89,8 @@ Single-file flow, all pure functions over `subprocess` calls to ffmpeg:
 
 FastMCP (mcp SDK v1.x, pinned `mcp<2` — v2 renamed FastMCP) server exposing
 three tools over streamable HTTP: `snapshot` (with `_capture_lock`, optional
-base64 image content), `devices`, `formats`. Default bind 0.0.0.0:8844.
+base64 image content), `devices`, `formats`. Server name: `mobile-webcam`.
+Default bind 0.0.0.0:8844.
 
 - Optional auth: `WEBCAM_MCP_TOKEN=<secret>` env (or `--token`) enables a
   bearer-token ASGI guard on the whole app; `/ping` and `/healthz` stay open.
