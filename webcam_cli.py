@@ -22,6 +22,7 @@ import argparse
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from datetime import datetime
@@ -41,6 +42,33 @@ FORMAT_LINE_RE = re.compile(
     r"^\[[^\]]+\]\s+(Compressed|Raw)\s*:\s+(\S+)\s*:\s+(.+?)\s*:\s*([0-9xX ]+)$"
 )
 SIZE_RE = re.compile(r"^(\d+)[xX](\d+)$")
+
+
+def jpeg_dimensions(path: Path) -> tuple[int, int] | None:
+    """Return (width, height) from a JPEG's SOF marker, or None."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    i = 0
+    while i + 4 < len(data):
+        if data[i] != 0xFF:  # scan forward to the next marker
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                      0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if i + 9 > len(data):
+                return None
+            height, width = struct.unpack(">HH", data[i + 5:i + 9])
+            return width, height
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+        else:
+            if i + 4 > len(data):
+                return None
+            i += 2 + struct.unpack(">H", data[i + 2:i + 4])[0]
+    return None
 
 # v4l2-ctl --list-formats-ext lines:
 #   [0]: 'MJPG' (Motion-JPEG, compressed)
@@ -486,7 +514,7 @@ def _capture_ffmpeg(
             msg += "\npossible causes:\n" + "\n".join(f"  - {h}" for h in hints)
         raise WebcamError(msg)
 
-    return {
+    result = {
         "ok": True,
         "engine": "ffmpeg",
         "device": str(dev_path),
@@ -497,6 +525,14 @@ def _capture_ffmpeg(
         "warmup": warmup,
         "quality": quality,
     }
+    # ffmpeg honours -s unless the driver overrode it; verify the JPEG so a
+    # misleading "size" can never leave either engine.
+    if size and output.suffix.lower() in JPEG_SUFFIXES:
+        dims = jpeg_dimensions(output)
+        expected = tuple(int(n) for n in size.split("x", 1))
+        if dims is not None and dims != expected:
+            result["size"] = size + f" (delivered {dims[0]}x{dims[1]})"
+    return result
 
 
 def _capture_v4l2(
@@ -557,6 +593,38 @@ def _capture_v4l2(
             msg += "\npossible causes:\n" + "\n".join(f"  - {h}" for h in hints)
         raise WebcamError(msg)
 
+    # Drivers can accept the requested format yet keep streaming at the
+    # previous size until the device is reinitialised (seen on a Pi webcam:
+    # 1080p requested, driver default 176x144 delivered). Verify the JPEG
+    # really has the requested dimensions; one fresh re-try usually applies
+    # the new format. Never claim a size the frame does not have.
+    if size and output.suffix.lower() in JPEG_SUFFIXES:
+        dims = jpeg_dimensions(output)
+        expected = tuple(int(n) for n in size.split("x", 1))
+        if dims is not None and dims != expected:
+            proc = v4l2_grab_frame(
+                v4l2_ctl, dev_path, output,
+                size=size, input_format=input_format,
+                warmup=warmup, timeout=timeout,
+            )
+            if proc.returncode != 0 or not output.exists():
+                raise WebcamError(
+                    f"capture retry after size mismatch failed on {dev_path} "
+                    f"(exit {proc.returncode})."
+                )
+            dims = jpeg_dimensions(output)
+            if dims is not None and dims != expected:
+                raise WebcamError(
+                    f"{dev_path} keeps producing {dims[0]}x{dims[1]} images; "
+                    f"requested {size} not available. Try again or use a "
+                    f"supported size."
+                )
+            size_reported = size + " (after 1 retry)"
+        else:
+            size_reported = size
+    else:
+        size_reported = size
+
     return {
         "ok": True,
         "engine": "v4l2-ctl",
@@ -564,7 +632,7 @@ def _capture_v4l2(
         "path": str(output.resolve()),
         "bytes": output.stat().st_size,
         "format": input_format or "default",
-        "size": size or "device default",
+        "size": size_reported or "device default",
         "warmup": warmup,
     }
 
