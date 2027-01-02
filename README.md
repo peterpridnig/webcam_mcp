@@ -135,11 +135,11 @@ linger (boot autostart without root) and starts the service.
 ./scr/webcam-mcp-ctl.sh logs [N]            # last N journal lines (default 50)
 ./scr/webcam-mcp-ctl.sh ping                # HTTP /healthz probe from this machine
 
-# On the MCP host itself (raspi), without ssh:
+# On the MCP host itself (e.g. elvwatt or the raspi), without ssh:
 scr/webcam-mcp-ctl.sh --local status
 scr/webcam-mcp-ctl.sh --local ping
 scr/webcam-mcp-ctl.sh --local logs [N]
-scr/webcam-mcp-ctl.sh --local start|stop|restart
+scr/webcam-mcp-ctl.sh --local start|stop|restart|enable|disable
 ```
 
 Global options (before the command): `--host USER@HOST`, `--unit NAME`,
@@ -147,3 +147,27 @@ Global options (before the command): `--host USER@HOST`, `--unit NAME`,
 `WEBCAM_MCP_TOKEN=...` into the unit at install), `-y` (skip the uninstall
 confirmation). The `status`/`logs` subcommands map directly onto
 `systemctl --user` / `journalctl --user` on the target host.
+
+### Checking a host's service locally (`--local`)
+
+Run this in the clone on the MCP host itself, e.g. to verify the elvwatt
+instance (unit installed under `~/.config/systemd/user/webcam-mcp.service`,
+autostart via linger):
+
+```console
+$ scr/webcam-mcp-ctl.sh --local status
+● webcam-mcp.service - Webcam MCP server (FastMCP, streamable HTTP)
+     Loaded: loaded (/home/peter/.config/systemd/user/webcam-mcp.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2027-01-02 09:55:37 CET; 5min ago
+   Main PID: 4052622 (python)
+   Memory: 42.7M (peak: 69.3M)
+
+$ scr/webcam-mcp-ctl.sh --local ping
+== healthz http://127.0.0.1:8844/healthz ==
+{"ok":true,"engine":"ffmpeg","devices":["/dev/video0"],"path":"/healthz"}
+```
+
+Without the clone, plain systemd works too:
+`systemctl --user is-active webcam-mcp.service`. From another machine,
+drop `--local` and target the host: `./scr/webcam-mcp-ctl.sh --host
+peter@elvwatt status` or `... ping`.
