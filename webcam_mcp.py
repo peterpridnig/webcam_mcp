@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import socket
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +36,11 @@ import webcam_cli
 DEFAULT_PORT = 8844
 REPO_DIR = Path(__file__).resolve().parent
 
-mcp = FastMCP("mobile-webcam", host="0.0.0.0", port=DEFAULT_PORT)
+# Server identity for Copilot's tool prefixes (mcp__<name>__snapshot ...).
+# The hostname disambiguates several camera hosts, each serving one camera.
+MCP_SERVER_NAME = "webcam-" + (socket.gethostname().split(".")[0] or "host")
+
+mcp = FastMCP(MCP_SERVER_NAME, host="0.0.0.0", port=DEFAULT_PORT)
 
 # The camera is an exclusive resource; serialize captures.
 _capture_lock = threading.Lock()

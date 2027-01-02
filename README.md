@@ -63,19 +63,60 @@ of all 12 frames), `stats.json` (raw metrics), `matrix_mjpg_*.jpg` and
 ## MCP server (webcam_mcp.py)
 
 FastMCP server (`mcp` SDK v1.x, pinned `mcp<2`) exposing `snapshot`,
-`devices` and `formats` tools over streamable HTTP on the raspi
-(default bind `0.0.0.0:8844`, endpoint path `/mcp`, server name
-`mobile-webcam`). The JPEG stays on the server; tools return metadata with
-the file path (e.g. for scp).
+`devices` and `formats` tools over streamable HTTP
+(default bind `0.0.0.0:8844`, endpoint path `/mcp`). The JPEG stays on the
+server; tools return metadata with the file path (e.g. for scp).
+
+The MCP server name is derived from the machine's hostname
+(`webcam-<hostname>`, e.g. `webcam-raspi0` on raspi0-opeter), so several
+webcam hosts can each run `webcam_mcp.py` and appear in a Copilot session
+under their own tool prefix (`mcp__webcam-raspi0__snapshot` etc.) without
+any per-host code changes.
 
 - Optional auth: `WEBCAM_MCP_TOKEN=<secret>` env (or `--token`) enables a
   bearer-token ASGI guard on the whole app; without it the server is open
   to the LAN. `/ping` and `/healthz` always stay open (registered via
   `mcp.custom_route`): `GET /ping` -> `pong`, `GET /healthz` ->
   `{"ok": true, "engine": ..., "devices": [...]}`.
-- Elvwatt-side client config: endpoint `http://10.0.0.150:8844/mcp`
-  (hostname `raspi0-opeter` does not resolve from elvwatt; use the IP or add
-  a hosts entry). Send `Accept: application/json, text/event-stream`.
+- Elvwatt-side client config for the raspi: endpoint
+  `http://10.0.0.150:8844/mcp` (hostname `raspi0-opeter` does not resolve
+  from elvwatt; use the IP or add a hosts entry). Send
+  `Accept: application/json, text/event-stream`.
+
+### Registering several webcams with Copilot
+
+Each camera host runs one instance of this server (one camera per host:
+V4L2 capture is exclusive, and the in-process `_capture_lock` cannot
+protect across two servers). Give each a distinct name and IP/port when
+registering with Copilot — the name is the only thing Copilot sees as the
+tool prefix, so make it identify the machine:
+
+```bash
+# raspi0-opeter (Pi Zero W, Generalplus webcam at /dev/video0):
+./scr/webcam-mcp-ctl.sh install                 # clone + unit + autostart + start
+copilot mcp add --transport http webcam-raspi0 http://10.0.0.150:8844/mcp
+
+# elvwatt-peter (this machine, second camera /dev/video0):
+./scr/webcam-mcp-ctl.sh install --host peter@elvwatt \
+  && copilot mcp add --transport http webcam-elvwatt http://10.0.0.20:8844/mcp
+
+# with bearer auth baked in at install and sent by the client:
+./scr/webcam-mcp-ctl.sh install --host <user>@<host> --token <secret>
+copilot mcp add --transport http --header "Authorization: Bearer <secret>" \
+  webcam-<host> http://<ip>:8844/mcp
+```
+
+`copilot mcp list` shows all registered servers (per-user config in
+`~/.copilot/mcp-config.json`); `copilot mcp enable|disable <name>` toggles
+an individual camera without uninstalling its service. Hostnames like
+`raspi0-opeter` that don't resolve for HTTP need the IP (or an
+`/etc/hosts` entry):
+
+```bash
+copilot mcp remove mobile-webcam               # drop the old name registration
+copilot mcp add --transport http webcam-raspi0 http://10.0.0.150:8844/mcp
+copilot mcp list
+```
 
 ## Service control (scr/webcam-mcp-ctl.sh)
 
